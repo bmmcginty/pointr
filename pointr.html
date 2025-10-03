@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mouse Stream</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      height: 100%;
+    }
+    canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      background: #111;
+      cursor: crosshair;
+    }
+  </style>
+</head>
+<body>
+<canvas id="mouseCanvas"></canvas>
+
+<script>
+(function () {
+  const SCALE_FACTOR = 1; // Change to scale movements
+  const POST_URL = null;   // Change to URL to POST movement data
+
+  const canvas = document.getElementById("mouseCanvas");
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+
+  window.addEventListener("resize", () => {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+  });
+
+  // --- Button State ---
+  const buttonState = { left: false, right: false, middle: false };
+
+  document.addEventListener("mousedown", e => {
+    if (e.button === 0) buttonState.left = true;
+    if (e.button === 1) buttonState.middle = true;
+    if (e.button === 2) buttonState.right = true;
+  });
+
+  document.addEventListener("mouseup", e => {
+    if (e.button === 0) buttonState.left = false;
+    if (e.button === 1) buttonState.middle = false;
+    if (e.button === 2) buttonState.right = false;
+  });
+
+  // --- WebSocket ---
+  let ws;
+  function connectWS() {
+    const protocol = location.protocol === "https:" ? "wss" : "ws";
+    ws = new WebSocket(`${protocol}://${location.host}/pointr/ws`);
+
+    ws.onopen = () => console.log("[WS] Connected");
+    ws.onclose = () => {
+      console.log("[WS] Disconnected, retrying...");
+      setTimeout(connectWS, 2000);
+    };
+    ws.onerror = (err) => console.error("[WS] Error:", err);
+  }
+  connectWS();
+
+  function sendMovement(dx, dy) {
+var b=0;
+if (buttonState.left) b+=1;
+if (buttonState.right) b+=2;
+if (buttonState.middle) b+=4;
+console.log(`buttons ${JSON.stringify(buttonState)} b ~${JSON.stringify(b)}~`);
+
+    const packet = [b, dx*SCALE_FACTOR, dy*SCALE_FACTOR];
+
+    // WebSocket send
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(packet));
+    }
+
+    // Optional POST
+    if (POST_URL) {
+      fetch(POST_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(packet),
+      }).catch(err => console.error("[POST] Error:", err));
+    }
+  }
+
+  // --- Pointer Lock ---
+  canvas.addEventListener("click", () => {
+    canvas.requestPointerLock();
+  });
+
+  function pointerLockMove(e) {
+    sendMovement(e.movementX, e.movementY);
+  }
+
+  function fallbackMove(e) {
+    if (typeof fallbackMove.lastX !== "number") {
+      fallbackMove.lastX = e.clientX;
+      fallbackMove.lastY = e.clientY;
+      return;
+    }
+    const dx = e.clientX - fallbackMove.lastX;
+    const dy = e.clientY - fallbackMove.lastY;
+    fallbackMove.lastX = e.clientX;
+    fallbackMove.lastY = e.clientY;
+    sendMovement(dx, dy);
+  }
+
+  // Start fallback if pointer lock not granted
+  document.addEventListener("mousemove", fallbackMove);
+  document.addEventListener("pointerlockchange", () => {
+    if (document.pointerLockElement === canvas) {
+      console.log("[PointerLock] Active");
+      document.addEventListener("mousemove", pointerLockMove);
+    } else {
+      console.log("[PointerLock] Released");
+      document.removeEventListener("mousemove", pointerLockMove);
+      document.addEventListener("mousemove", fallbackMove);
+    }
+  });
+})();
+</script>
+</body>
+</html>
